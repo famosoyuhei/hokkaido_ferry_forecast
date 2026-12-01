@@ -1,0 +1,39 @@
+name: Debug FP Weather Compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Start date (YYYY-MM-DD)'
+        required: true
+        default: '2026-11-24'
+      end:
+        description: 'End date (YYYY-MM-DD)'
+        required: true
+        default: '2026-11-27'
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Export accuracy payload and compare predicted vs actual wind/wave for false positives
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS -w "\n%{http_code}" --max-time 180 \
+            -H "X-Admin-Token: ${ADMIN_TOKEN}" \
+            "https://web-production-a628.up.railway.app/admin/export-accuracy-data?start=${{ inputs.start }}&end=${{ inputs.end }}")
+          http_code=$(echo "$response" | tail -n 1)
+          body=$(echo "$response" | head -n -1)
+          echo "HTTP $http_code"
+          test "$http_code" = "200"
+          echo "$body" | python3 debug_fp_weather_compare.py
