@@ -806,16 +806,30 @@ class WeatherForecastCollector:
                             'route': route,
                             'departure_time': row[0],
                             'arrival_time': row[1],
-                            'via_oshidomari': bool(meta.get('via_oshidomari'))
+                            'via_oshidomari': bool(meta.get('via_oshidomari')),
+                            'via_port': self._via_port_from_meta(meta)
                         })
                 return sailings
         return []
 
-    def _route_ports(self, route: str, via_oshidomari: bool = False) -> List[Tuple[str, str]]:
+    @staticmethod
+    def _via_port_from_meta(meta: dict):
+        """時刻表の経由フラグから経由港キーを返す（なければ None）。
+        via_oshidomari: 稚内-香深の鴛泊経由便
+        via_kafuka:     稚内-鴛泊の香深経由便（2027年 年始・年末ダイヤ）
+        """
+        if meta.get('via_oshidomari'):
+            return 'oshidomari'
+        if meta.get('via_kafuka'):
+            return 'kafuka'
+        return None
+
+    def _route_ports(self, route: str, via_oshidomari: bool = False, via_port=None) -> List[Tuple[str, str]]:
         departure, arrival = route.split('_', 1)
         ports = [('departure', departure)]
-        if via_oshidomari:
-            ports.append(('via', 'oshidomari'))
+        via = via_port or ('oshidomari' if via_oshidomari else None)
+        if via:
+            ports.append(('via', via))
         ports.append(('arrival', arrival))
         return ports
 
@@ -840,6 +854,12 @@ class WeatherForecastCollector:
             return departure + timedelta(minutes=100), departure + timedelta(minutes=125)
         if route == 'kafuka_wakkanai':
             return departure + timedelta(minutes=45), departure + timedelta(minutes=70)
+        # 香深経由の稚内-鴛泊便（2027年 年始・年末: 稚内14:10→香深16:05/16:25→鴛泊17:05、
+        # 鴛泊09:10→香深09:50/10:20→稚内12:15）の香深停泊時間帯
+        if route == 'wakkanai_oshidomari':
+            return departure + timedelta(minutes=115), departure + timedelta(minutes=135)
+        if route == 'oshidomari_wakkanai':
+            return departure + timedelta(minutes=40), departure + timedelta(minutes=70)
         midpoint = departure + ((arrival - departure) / 2)
         return midpoint, midpoint
 
@@ -867,7 +887,7 @@ class WeatherForecastCollector:
                 departure_time = sailing['departure_time']
                 arrival_time = sailing['arrival_time']
                 via_oshidomari = sailing['via_oshidomari']
-                for role, port_key in self._route_ports(route, via_oshidomari):
+                for role, port_key in self._route_ports(route, via_oshidomari, sailing.get('via_port')):
                     port_name = self.port_location_names.get(port_key)
                     if port_name is None:
                         print(f"[WARNING] Unknown port key for sailing assignment: {port_key}")
