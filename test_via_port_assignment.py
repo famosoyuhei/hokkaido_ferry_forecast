@@ -3,10 +3,17 @@
 Runs against both collectors, which share the same timetable helpers.
 Uses the committed heartland_{year}_timetable.json files; no DB or network.
 """
+import sys
 import unittest
 
-from actual_weather_collector import ActualWeatherCollector
-from weather_forecast_collector import WeatherForecastCollector
+# Both collectors replace sys.stdout with a new TextIOWrapper on import. A
+# replaced wrapper closes the shared buffer when garbage-collected, which breaks
+# later output when several such modules load in one test run. Keep them alive.
+_KEEP_STDOUT = [sys.stdout]
+from actual_weather_collector import ActualWeatherCollector  # noqa: E402
+_KEEP_STDOUT.append(sys.stdout)
+from weather_forecast_collector import WeatherForecastCollector  # noqa: E402
+_KEEP_STDOUT.append(sys.stdout)
 
 COLLECTORS = (WeatherForecastCollector, ActualWeatherCollector)
 
