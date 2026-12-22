@@ -19,6 +19,8 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Tuple, Optional
 import pytz
 
+from jst_utils import get_timetable_sailings
+
 def _safe_max(a, b):
     if a is None: return b
     if b is None: return a
@@ -277,6 +279,15 @@ class UnifiedAccuracyTracker:
         vis  = _safe_min(vis1, vis2)
         return wind, wave, vis
 
+    @staticmethod
+    def _hhmm(value: Optional[str]) -> Optional[str]:
+        """'6:55' / '06:55' / '06:55:00' → '06:55'（解釈できなければ None）。"""
+        try:
+            hour, minute = str(value).strip().split(':')[:2]
+            return f'{int(hour):02d}:{int(minute):02d}'
+        except (TypeError, ValueError):
+            return None
+
     def _is_maintenance_window(self, date_str: str) -> bool:
         """Return True if date falls within the annual dock maintenance window."""
         try:
@@ -401,6 +412,10 @@ class UnifiedAccuracyTracker:
         # Separate counters that exclude maintenance days
         matched_ex = correct_ex = tp_ex = tn_ex = fp_ex = fn_ex = 0
 
+        # 公式時刻表に無い便（繰り上げ臨時便など）は記録は残すが日次集計から外す
+        scheduled_by_route = {}
+        off_timetable_count = 0
+
         unified_conn = sqlite3.connect(self.forecast_db)
         unified_cursor = unified_conn.cursor()
 
@@ -423,17 +438,29 @@ class UnifiedAccuracyTracker:
             predicted_high   = eval_risk in ['HIGH', 'MEDIUM']
             is_correct = (predicted_high == actual_cancelled)
 
-            if   predicted_high and     actual_cancelled: tp += 1
+            if route not in scheduled_by_route:
+                scheduled_by_route[route] = {
+                    self._hhmm(d) for d, _a in get_timetable_sailings(route, target_date)
+                }
+            off_timetable = (
+                bool(scheduled_by_route[route])
+                and self._hhmm(dep_time) not in scheduled_by_route[route]
+            )
+
+            if off_timetable:
+                off_timetable_count += 1
+            elif predicted_high and actual_cancelled: tp += 1
             elif predicted_high and not actual_cancelled: fp += 1
             elif not predicted_high and actual_cancelled: fn += 1
             else:                                         tn += 1
 
-            if is_correct:
-                correct += 1
-            matched += 1
+            if not off_timetable:
+                if is_correct:
+                    correct += 1
+                matched += 1
 
             # Exclude maintenance-flagged days from clean metrics
-            if not is_maint_day:
+            if not is_maint_day and not off_timetable:
                 if   predicted_high and     actual_cancelled: tp_ex += 1
                 elif predicted_high and not actual_cancelled: fp_ex += 1
                 elif not predicted_high and actual_cancelled: fn_ex += 1
@@ -498,6 +525,8 @@ class UnifiedAccuracyTracker:
         forecast_conn.close()
 
         maint_note = ' [MAINTENANCE DAY — excluded from P/R/F1]' if is_maint_day else ''
+        if off_timetable_count:
+            print(f"  Off-timetable (extra) sailings recorded but excluded from metrics: {off_timetable_count}")
         print(f"  Actual weather matched for {actual_weather_matched}/{matched} forecasted sailings{maint_note}")
         print(f"  Accuracy: {accuracy_rate:.1f}%  "
               f"Precision: {precision:.3f}  Recall: {recall:.3f}  F1: {f1:.3f}")
