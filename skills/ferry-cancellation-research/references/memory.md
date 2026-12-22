@@ -75,6 +75,33 @@ Angle brackets on the official page indicate sailings via Rishiri/Oshidomari. Ke
 
 Note: the 2026 Rishiri-Rebun timetable includes seasonal Kutsugata-Kafuka sailings from 2026-06-01 to 2026-09-30. Treat `kutsugata_kafuka` and `kafuka_kutsugata` as scheduled seasonal route keys for timetable/weather assignment even if older code only models Wakkanai-Kutsugata.
 
+## Official 2027 Sailing Timetable Memory
+
+Source pages checked on 2026-12-21 (same URLs as 2026). Machine-readable source: `references/heartland_2027_timetable.json`.
+
+2027 equals 2026 except for the New Year / year-end days:
+
+| Date range | Schedule |
+|---|---|
+| 2027-01-01 to 2027-01-02 | New Year schedule (below) |
+| 2027-01-03 to 2027-04-27 | Same as 2026 winter (2026-01-01 to 04-27) |
+| 2027-04-28 to 2027-10-31 | Same as the 2026 periods with the same dates (Kutsugata-Kafuka 06-01 to 09-30) |
+| 2027-11-01 to 2027-12-30 | Same as 2026 winter (2026-11-01 to 12-31) |
+| 2027-12-31 | New Year schedule (below) |
+
+New Year schedule (one vessel loop):
+
+| Route key | Sailings |
+|---|---|
+| `wakkanai_oshidomari` | 06:55-08:35; 14:10-17:05 via Kafuka |
+| `oshidomari_wakkanai` | 09:10-12:15 via Kafuka; 17:30-19:10 |
+| `wakkanai_kafuka` | 06:55-09:50 via Oshidomari; 14:10-16:05 |
+| `kafuka_wakkanai` | 10:20-12:15; 16:25-19:10 via Oshidomari |
+| `oshidomari_kafuka` | 09:10-09:50 |
+| `kafuka_oshidomari` | 16:25-17:05 |
+
+On the Wakkanai-Rishiri page, angle brackets mean via Rebun/Kafuka; those sailings carry `via_kafuka=true` in the JSON.
+
 ## Weather Variables
 
 Core variables:
@@ -138,10 +165,11 @@ Normalization rules:
 
 ## Sailing-Time Port Assignment Rules
 
-- Scheduled sailings must be expanded from the 2026 official timetable before weather assignment.
+- Scheduled sailings must be expanded from the official timetable for the service date's year (`heartland_{year}_timetable.json`) before weather assignment.
 - Normal sailings require 2 weather points: departure port and arrival port.
 - Via sailings require 3 weather points: departure port, via port, and arrival port.
-- For current 2026 timetable data, Wakkanai-Kafuka and Kafuka-Wakkanai sailings marked `via_oshidomari=true` use Oshidomari as the via port.
+- Wakkanai-Kafuka and Kafuka-Wakkanai sailings marked `via_oshidomari=true` use Oshidomari as the via port.
+- Wakkanai-Oshidomari and Oshidomari-Wakkanai sailings marked `via_kafuka=true` (2027 New Year / year-end only) should use Kafuka as the via port. The collectors do not read this flag yet, so these sailings currently get only departure and arrival weather points.
 - Assign hourly weather records for each port role's relevant time window.
 - Use `port_role=departure` for the departure port, `port_role=arrival` for the arrival port, and `port_role=via` for the via port.
 - Departure reference time is departure time. Arrival reference time is arrival time.
