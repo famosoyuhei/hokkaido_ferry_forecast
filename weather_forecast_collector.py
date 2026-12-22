@@ -850,6 +850,11 @@ class WeatherForecastCollector:
             return departure, departure
         if role == 'arrival':
             return arrival, arrival
+        if role == 'via':
+            stop = self._via_stop_from_timetable(service_date, route, departure_time, arrival_time)
+            if stop is not None:
+                return stop
+        # 時刻表から経由港の停泊時間帯を引けない場合のフォールバック（固定オフセット）
         if route == 'wakkanai_kafuka':
             return departure + timedelta(minutes=100), departure + timedelta(minutes=125)
         if route == 'kafuka_wakkanai':
@@ -862,6 +867,43 @@ class WeatherForecastCollector:
             return departure + timedelta(minutes=40), departure + timedelta(minutes=70)
         midpoint = departure + ((arrival - departure) / 2)
         return midpoint, midpoint
+
+    def _via_stop_from_timetable(self, service_date: str, route: str, departure_time: str, arrival_time: str):
+        """経由便 A→B（経由 V）の V 停泊時間帯を同日の時刻表から求める。
+
+        停泊開始 = 同じ出航時刻の A→V 便の到着時刻
+        停泊終了 = 経由便と同じ到着時刻の V→B 便の出航時刻
+        どちらかの区間便が見つからない場合は None（呼び出し側で固定オフセットに戻す）。
+        """
+        sailings = self._scheduled_sailings_for_date(service_date)
+        via_port = next((
+            s.get('via_port') for s in sailings
+            if s['route'] == route and s['departure_time'] == departure_time
+            and s['arrival_time'] == arrival_time
+        ), None)
+        if not via_port:
+            return None
+        origin, destination = route.split('_', 1)
+        first_leg = f'{origin}_{via_port}'
+        second_leg = f'{via_port}_{destination}'
+        stop_start = next((
+            s['arrival_time'] for s in sailings
+            if s['route'] == first_leg and s['departure_time'] == departure_time
+        ), None)
+        stop_end = next((
+            s['departure_time'] for s in sailings
+            if s['route'] == second_leg and s['arrival_time'] == arrival_time
+        ), None)
+        if stop_start is None or stop_end is None:
+            return None
+        departure = datetime.fromisoformat(f'{service_date}T{departure_time}')
+        start = datetime.fromisoformat(f'{service_date}T{stop_start}')
+        end = datetime.fromisoformat(f'{service_date}T{stop_end}')
+        if start < departure:
+            start += timedelta(days=1)
+        if end < start:
+            end += timedelta(days=1)
+        return start, end
 
     def _minutes_from_departure(self, service_date: str, departure_time: str, reference_time: str) -> int:
         departure = datetime.fromisoformat(f'{service_date}T{departure_time}')

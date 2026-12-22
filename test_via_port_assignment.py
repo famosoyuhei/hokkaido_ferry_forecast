@@ -51,6 +51,27 @@ class ViaPortAssignmentTest(unittest.TestCase):
                     ('arrival', 'wakkanai', '12:15', '12:15'),
                 ])
 
+    def test_new_year_via_oshidomari_window_from_timetable(self):
+        # 稚内06:55→鴛泊08:35 / 鴛泊09:10→香深09:50: 停泊は 08:35-09:10
+        # （旧固定オフセット dep+100-125 分 = 08:35-09:00 では出航を取りこぼしていた）
+        for c in self.collectors:
+            with self.subTest(collector=type(c).__name__):
+                p = _ports_for(c, '2027-01-01')
+                self.assertEqual(p[('wakkanai_kafuka', '06:55')], [
+                    ('departure', 'wakkanai', '06:55', '06:55'),
+                    ('via', 'oshidomari', '08:35', '09:10'),
+                    ('arrival', 'kafuka', '09:50', '09:50'),
+                ])
+
+    def test_via_window_falls_back_to_fixed_offset(self):
+        # 時刻表に無い経由便は従来の固定オフセットに戻る
+        for c in self.collectors:
+            with self.subTest(collector=type(c).__name__):
+                start, end = c._role_window('2027-01-01', 'wakkanai_kafuka', '07:00', '10:00', 'via')
+                self.assertEqual((start.strftime('%H:%M'), end.strftime('%H:%M')), ('08:40', '09:05'))
+                start, end = c._role_window('2027-01-01', 'oshidomari_wakkanai', '08:00', '11:00', 'via')
+                self.assertEqual((start.strftime('%H:%M'), end.strftime('%H:%M')), ('08:40', '09:10'))
+
     def test_new_year_via_oshidomari_unchanged(self):
         for c in self.collectors:
             with self.subTest(collector=type(c).__name__):
