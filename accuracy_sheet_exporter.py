@@ -10,6 +10,7 @@ then returns JSON-friendly rows suitable for Google Sheets upserts.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 from collections import defaultdict
@@ -35,12 +36,10 @@ OFF_TIMETABLE_REASON = 'off_timetable_extra_sailing'
 
 
 def _hhmm(value: Optional[str]) -> Optional[str]:
-    """'6:55' / '06:55' / '06:55:00' → '06:55'（解釈できなければ None）。"""
-    try:
-        hour, minute = str(value).strip().split(':')[:2]
-        return f'{int(hour):02d}:{int(minute):02d}'
-    except (TypeError, ValueError):
-        return None
+    """'6:55' / '06:55' / '06:55:00' / '(10:10' → 'HH:MM'（解釈できなければ None）。"""
+    # 経由便は公式ページで '(10:10' のように括弧付きで記録されることがある
+    m = re.search(r'(\d{1,2}):(\d{2})', str(value or ''))
+    return f'{int(m.group(1)):02d}:{m.group(2)}' if m else None
 
 
 def _is_off_timetable(date_str: str, route: str, departure_time: Optional[str], cache: Dict) -> bool:

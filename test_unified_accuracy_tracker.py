@@ -137,5 +137,31 @@ class UnifiedAccuracyTrackerTest(unittest.TestCase):
         self.assertEqual(stored, [('07:15',), ('16:00',)])  # 記録は残る
         self.assertEqual(total, 1)
 
+    def test_parenthesized_via_sailing_time_is_counted(self):
+        # 2026年10月の鴛泊経由便はスクレイパーが '(10:10' の形で記録していた
+        forecast = sqlite3.connect(self.root / 'ferry_weather_forecast.db')
+        forecast.execute(
+            '''INSERT INTO cancellation_forecast
+               (forecast_for_date, forecast_hour, route, risk_level, risk_score,
+                wind_forecast, wave_forecast, visibility_forecast)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+            ('2026-10-15', 5, 'wakkanai_kafuka', 'MINIMAL', 0, 3.0, 0.5, 20.0),
+        )
+        forecast.commit()
+        forecast.close()
+        real = sqlite3.connect(self.root / 'heartland_ferry_real_data.db')
+        real.execute(
+            '''INSERT INTO ferry_status_enhanced
+               (scrape_date, route, departure_time, is_cancelled)
+               VALUES (?, ?, ?, ?)''',
+            ('2026-10-15', 'wakkanai_kafuka', '(10:10', 0),
+        )
+        real.commit()
+        real.close()
+
+        result = UnifiedAccuracyTracker().calculate_daily_accuracy('2026-10-15')
+        self.assertEqual(result['matched'], 1)
+        self.assertEqual(result['true_negatives'], 1)
+
 if __name__ == '__main__':
     unittest.main()

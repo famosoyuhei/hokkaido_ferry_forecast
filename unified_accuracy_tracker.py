@@ -281,12 +281,10 @@ class UnifiedAccuracyTracker:
 
     @staticmethod
     def _hhmm(value: Optional[str]) -> Optional[str]:
-        """'6:55' / '06:55' / '06:55:00' → '06:55'（解釈できなければ None）。"""
-        try:
-            hour, minute = str(value).strip().split(':')[:2]
-            return f'{int(hour):02d}:{int(minute):02d}'
-        except (TypeError, ValueError):
-            return None
+        """'6:55' / '06:55' / '06:55:00' / '(10:10' → 'HH:MM'（解釈できなければ None）。"""
+        # 経由便は公式ページで '(10:10' のように括弧付きで記録されることがある
+        m = re.search(r'(\d{1,2}):(\d{2})', str(value or ''))
+        return f'{int(m.group(1)):02d}:{m.group(2)}' if m else None
 
     def _is_maintenance_window(self, date_str: str) -> bool:
         """Return True if date falls within the annual dock maintenance window."""
@@ -442,9 +440,11 @@ class UnifiedAccuracyTracker:
                 scheduled_by_route[route] = {
                     self._hhmm(d) for d, _a in get_timetable_sailings(route, target_date)
                 }
+            dep_hhmm = self._hhmm(dep_time)
             off_timetable = (
                 bool(scheduled_by_route[route])
-                and self._hhmm(dep_time) not in scheduled_by_route[route]
+                and dep_hhmm is not None
+                and dep_hhmm not in scheduled_by_route[route]
             )
 
             if off_timetable:
