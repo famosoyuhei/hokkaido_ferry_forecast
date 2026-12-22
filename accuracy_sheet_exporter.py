@@ -10,6 +10,7 @@ then returns JSON-friendly rows suitable for Google Sheets upserts.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 from collections import defaultdict
@@ -20,6 +21,8 @@ from urllib.parse import quote
 
 import pytz
 
+from jst_utils import get_timetable_sailings
+
 JST = pytz.timezone('Asia/Tokyo')
 MIN_ACCURACY_DATE = '2026-04-05'
 PREDICTED_DISRUPTION_LEVELS = {'HIGH', 'MEDIUM'}
@@ -28,6 +31,27 @@ NON_WEATHER_REASON_WORDS = (
     '整備', '機材', '乗員', 'ダイヤ', '季節運休',
 )
 LEGACY_FERRY_DATA_SOURCES = {'hindcast'}
+# 公式時刻表に無い便（悪天候時の繰り上げ臨時便など）。実運航の記録は残すが精度評価からは外す。
+OFF_TIMETABLE_REASON = 'off_timetable_extra_sailing'
+
+
+def _hhmm(value: Optional[str]) -> Optional[str]:
+    """'6:55' / '06:55' / '06:55:00' / '(10:10' → 'HH:MM'（解釈できなければ None）。"""
+    # 経由便は公式ページで '(10:10' のように括弧付きで記録されることがある
+    m = re.search(r'(\d{1,2}):(\d{2})', str(value or ''))
+    return f'{int(m.group(1)):02d}:{m.group(2)}' if m else None
+
+
+def _is_off_timetable(date_str: str, route: str, departure_time: Optional[str], cache: Dict) -> bool:
+    """その日の公式時刻表に無い出航時刻なら True。
+    その日・航路の時刻表が引けない場合は False（時刻表が無いことを理由に除外しない）。
+    """
+    key = (route, date_str)
+    if key not in cache:
+        cache[key] = {_hhmm(dep) for dep, _arr in get_timetable_sailings(route, date_str)}
+    scheduled = cache[key]
+    dep = _hhmm(departure_time)
+    return bool(scheduled) and dep is not None and dep not in scheduled
 
 
 def _parse_hour(value: Optional[str]) -> Optional[int]:
@@ -147,6 +171,7 @@ def _ferry_details(conn: Optional[sqlite3.Connection], start: str, end: str) -> 
         ORDER BY operation_date, route, departure_time
     ''', (start, end)).fetchall()
     details = []
+    timetable_cache: Dict = {}
     for row in rows:
         maintenance = bool(row['is_likely_maintenance'])
         legacy_source = (row['data_source'] or '').lower() in LEGACY_FERRY_DATA_SOURCES
@@ -157,6 +182,8 @@ def _ferry_details(conn: Optional[sqlite3.Connection], start: str, end: str) -> 
             exclusion_reason = 'likely_maintenance'
         elif legacy_source:
             exclusion_reason = 'legacy_hindcast_requires_recalc'
+        elif _is_off_timetable(row['operation_date'], row['route'], row['departure_time'], timetable_cache):
+            exclusion_reason = OFF_TIMETABLE_REASON
         details.append({
             'key': f"ferry:{row['operation_date']}:{row['route']}:{row['departure_time'] or ''}",
             'transport': 'ferry',

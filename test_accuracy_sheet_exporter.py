@@ -35,7 +35,7 @@ class AccuracySheetExporterTest(unittest.TestCase):
         ''')
         forecast.execute(
             "INSERT INTO unified_operation_accuracy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            ('2026-06-20', 'wakkanai_oshidomari', '06:30', 'MINIMAL', 0, 5, 1, 10,
+            ('2026-06-20', 'wakkanai_oshidomari', '07:15', 'MINIMAL', 0, 5, 1, 10,
              'OPERATED', 5, 1, 10, 1, 0, 0, 0, '2026-06-21T07:00:00+09:00', 'forecast'),
         )
         forecast.execute(
@@ -115,6 +115,37 @@ class AccuracySheetExporterTest(unittest.TestCase):
         self.assertFalse(ferry['included_in_accuracy'])
         self.assertEqual(ferry['exclusion_reason'], 'legacy_hindcast_requires_recalc')
         self.assertTrue(any(a['type'] == 'LEGACY_HINDCAST_RECALC_REQUIRED' for a in payload['datasets']['alerts']))
+
+    def test_off_timetable_ferry_rows_are_excluded(self):
+        # 2026-12-20 の繰り上げ臨時便（鴛泊16:00→稚内・香深16:25→稚内）は公式時刻表に無い
+        forecast = sqlite3.connect(self.root / 'ferry_weather_forecast.db')
+        for route, dep, status, correct in (
+            ('oshidomari_wakkanai', '16:00', 'OPERATED', 1),   # 臨時便
+            ('kafuka_wakkanai', '16:25', 'OPERATED', 1),       # 臨時便
+            ('oshidomari_wakkanai', '17:30', 'CANCELLED', 0),  # 定期便
+            ('oshidomari_kafuka', '16:00', 'CANCELLED', 0),    # 定期便
+        ):
+            forecast.execute(
+                "INSERT INTO unified_operation_accuracy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ('2026-12-20', route, dep, 'MINIMAL', 0, 5, 1, 10, status, 5, 1, 10,
+                 correct, 0, 1 - correct, 0, '2026-12-21T07:00:00+09:00', 'forecast'),
+            )
+        forecast.commit()
+        forecast.close()
+
+        payload = build_accuracy_payload(
+            start_date='2026-12-20', end_date='2026-12-20', data_dir=str(self.root)
+        )
+        details = {r['key']: r for r in payload['datasets']['ferry_details']}
+        for key in ('ferry:2026-12-20:oshidomari_wakkanai:16:00', 'ferry:2026-12-20:kafuka_wakkanai:16:25'):
+            self.assertFalse(details[key]['included_in_accuracy'], key)
+            self.assertEqual(details[key]['exclusion_reason'], 'off_timetable_extra_sailing')
+        for key in ('ferry:2026-12-20:oshidomari_wakkanai:17:30', 'ferry:2026-12-20:oshidomari_kafuka:16:00'):
+            self.assertTrue(details[key]['included_in_accuracy'], key)
+        daily = {row['transport']: row for row in payload['datasets']['daily_metrics']}
+        self.assertEqual(daily['ferry']['total'], 2)
+        self.assertEqual(daily['ferry']['false_negatives'], 2)
+        self.assertEqual(daily['ferry']['excluded'], 2)
 
     def test_unknown_flight_without_disruption_is_included_as_inferred_operated(self):
         actual = sqlite3.connect(self.root / 'heartland_ferry_real_data.db')
