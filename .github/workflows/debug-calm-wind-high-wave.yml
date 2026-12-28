@@ -1,0 +1,35 @@
+name: Debug Calm Wind High Wave
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'How many days back to export (from export-accuracy-data)'
+        required: true
+        default: '270'
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Export accuracy payload and analyze calm-wind/high-wave cancellations
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS -w "\n%{http_code}" --max-time 180 \
+            -H "X-Admin-Token: ${ADMIN_TOKEN}" \
+            "https://web-production-a628.up.railway.app/admin/export-accuracy-data?days=${{ inputs.days }}")
+          http_code=$(echo "$response" | tail -n 1)
+          body=$(echo "$response" | head -n -1)
+          echo "HTTP $http_code"
+          test "$http_code" = "200"
+          echo "$body" | python3 debug_calm_wind_high_wave.py
