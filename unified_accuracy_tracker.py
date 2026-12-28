@@ -192,6 +192,7 @@ class UnifiedAccuracyTracker:
             if wave is not None:
                 if wave >= 4.0:   score += 40
                 elif wave >= 3.0: score += 35
+                elif wave >= 2.5: score += 30   # 2026-12-28 calm-wind/high-wave audit
                 elif wave >= 2.0: score += 20
                 elif wave >= 1.5: score += 10
 
@@ -216,6 +217,7 @@ class UnifiedAccuracyTracker:
             if wave is not None:
                 if wave >= 4.0:   score += 40
                 elif wave >= 3.0: score += 30
+                elif wave >= 2.5: score += 25   # 2026-12-28 calm-wind/high-wave audit
                 elif wave >= 2.0: score += 15
 
             if vis is not None:
