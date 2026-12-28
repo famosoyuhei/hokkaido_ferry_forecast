@@ -686,6 +686,12 @@ class WeatherForecastCollector:
                 risk_factors.append(f"Winter light wind ({wind_speed:.1f} m/s)")
 
             # Wave: extended thresholds for winter sea state
+            # 2026-12-28 calm-wind/high-wave audit (/admin/export-accuracy-data,
+            # 2026-04-05 onward, wind < 8 m/s only): wave 2.0-2.5 m cancels 14.0%
+            # of sailings (57 cases) but wave 2.5-3.0 m cancels 45.5% (22 cases) —
+            # a sharp jump the old single 2.0-3.0 bucket masked, scoring both the
+            # same 20 points (24 after the multiplier, still only LOW). Added the
+            # 2.5 m breakpoint so wave alone can now reach MEDIUM in winter.
             if wave_height is not None:
                 if wave_height >= 4.0:
                     risk_score += 40
@@ -693,6 +699,9 @@ class WeatherForecastCollector:
                 elif wave_height >= 3.0:
                     risk_score += 35      # winter: higher than summer's 30
                     risk_factors.append(f"High waves ({wave_height:.1f} m) [winter]")
+                elif wave_height >= 2.5:
+                    risk_score += 30      # winter-only threshold (2026-12-28 audit)
+                    risk_factors.append(f"High-moderate waves ({wave_height:.1f} m) [winter]")
                 elif wave_height >= 2.0:
                     risk_score += 20      # winter: higher than summer's 15
                     risk_factors.append(f"Moderate-high waves ({wave_height:.1f} m) [winter]")
@@ -748,6 +757,9 @@ class WeatherForecastCollector:
                 elif wave_height >= 3.0:
                     risk_score += 30
                     risk_factors.append(f"High waves ({wave_height:.1f} m)")
+                elif wave_height >= 2.5:
+                    risk_score += 25      # 2026-12-28 calm-wind/high-wave audit
+                    risk_factors.append(f"High-moderate waves ({wave_height:.1f} m)")
                 elif wave_height >= 2.0:
                     risk_score += 15
                     risk_factors.append(f"Moderate-high waves ({wave_height:.1f} m)")
